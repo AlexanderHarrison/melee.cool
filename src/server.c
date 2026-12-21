@@ -869,7 +869,6 @@ typedef struct UDPPacket {
 typedef struct QueueEntry {
     U32 ip;
     U32 port;
-    U32 connection_id;
 
     U32 target_ip;
     U32 target_port;
@@ -910,7 +909,7 @@ void ev_handler_udp(struct mg_connection *c, int ev, void *ev_data) {
                     free = &queue[i];
                     continue;
                 }
-                if (queue[i].connection_id == c->id) {
+                if (memcmp(&queue[i].ip, c->rem.ip, 4) == 0 && queue[i].port == (U32)c->rem.port) {
                     entry = &queue[i];
                     break;
                 }
@@ -922,7 +921,6 @@ void ev_handler_udp(struct mg_connection *c, int ev, void *ev_data) {
                     printf("added to queue\n");
                     memcpy(&free->ip, c->rem.ip, 4);
                     free->port = (U32)c->rem.port;
-                    free->connection_id = (U32)c->id;
                     entry = free;
                 }
                 else {
