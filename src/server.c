@@ -879,7 +879,7 @@ void ev_handler_udp(struct mg_connection *c, int ev, void *ev_data) {
     static QueueEntry queue[16];
 
     if (ev == MG_EV_READ) {
-        printf("%p\n", c);
+        printf("%i\n", c->id);
         size_t len = c->recv.len;
         c->recv.len = 0;
 
