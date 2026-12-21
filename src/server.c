@@ -838,6 +838,147 @@ const char *construct_metadata(
     return NULL;
 }
 
+enum UDPEvent {
+    UDP_NULL,
+    UDP_ERROR,   // client <-> server
+    UDP_QUEUE,   // client -> server
+    UDP_CONNECT, // client <- server
+};
+
+typedef struct FtFrame {
+    U32 frame_idx;
+    U32 buttons;
+    F32 lstick[2];
+} FtFrame;
+
+#define UDP_CUR_VERSION 1
+
+typedef struct UDPPacket {
+    U8 event;
+    U8 version;
+    U8 reserved[6];
+    union {
+        FtFrame frame[3];
+        struct {
+            U32 ip;
+            U32 port;
+        } connect;
+    };
+} UDPPacket;
+
+typedef struct QueueEntry {
+    U32 ip;
+    U32 port;
+    U32 connection_id;
+
+    U32 target_ip;
+    U32 target_port;
+} QueueEntry;
+
+void ev_handler_udp(struct mg_connection *c, int ev, void *ev_data) {
+    static QueueEntry queue[16];
+
+    if (ev == MG_EV_READ) {
+        printf("%p\n", c);
+        size_t len = c->recv.len;
+        c->recv.len = 0;
+
+        UDPPacket resp = {
+            .version = UDP_CUR_VERSION,
+        };
+
+        if (len < 4) return;
+        UDPPacket *udp = (UDPPacket *)c->recv.buf;
+
+        if (udp->version != UDP_CUR_VERSION || len != sizeof(UDPPacket)) {
+            printf("MALFORMED\n");
+            // TODO: err message
+            // err: malformed packet
+            resp.event = UDP_ERROR;
+            mg_send(c, &resp, sizeof(resp));
+            return;
+        }
+
+        // TODO: remove from queue if no requeue in some time
+
+        if (udp->event == UDP_QUEUE) {
+            // find if exists in queue already
+            QueueEntry *entry = NULL;
+            QueueEntry *free = NULL;
+            for (U32 i = 0; i < countof(queue); ++i) {
+                if (queue[i].ip == 0) {
+                    free = &queue[i];
+                    continue;
+                }
+                if (queue[i].connection_id == c->id) {
+                    entry = &queue[i];
+                    break;
+                }
+            }
+
+            // add to queue if not present
+            if (entry == NULL) {
+                if (free) {
+                    printf("added to queue\n");
+                    memcpy(&free->ip, c->rem.ip, 4);
+                    free->port = (U32)c->rem.port;
+                    free->connection_id = (U32)c->id;
+                    entry = free;
+                }
+                else {
+                    printf("queue full\n");
+                    // err: queue full 
+                    resp.event = UDP_ERROR;
+                    mg_send(c, &resp, sizeof(resp));
+                    return;
+                }
+            }
+
+            // TEMP: connect players
+            {
+                QueueEntry *a = NULL;
+                QueueEntry *b = NULL;
+                U32 i = 0;
+                while (i < countof(queue)) {
+                    for (; i < countof(queue); ++i) {
+                        if (queue[i].target_ip != 0) continue;
+                        if (queue[i].port) {
+                            a = &queue[i];
+                            i += 1;
+                            break;
+                        }
+                    }
+                    for (; i < countof(queue); ++i) {
+                        if (queue[i].target_ip != 0) continue;
+                        if (queue[i].port) {
+                            b = &queue[i];
+                            break;
+                        }
+                    }
+                }
+
+                if (a && b) {
+                    printf("connecting playuers\n");
+                    a->target_ip = b->ip;
+                    a->target_port = b->port;
+                    b->target_ip = a->ip;
+                    b->target_port = a->port;
+                }
+            }
+
+            // send target peer back to client
+            if (entry->target_ip) {
+                printf("send peer back\n");
+                resp.event = UDP_CONNECT;
+                resp.connect.ip = entry->target_ip;
+                resp.connect.port = entry->target_port;
+                mg_send(c, &resp, sizeof(resp));
+                memset(entry, 0, sizeof(*entry));
+            }
+        }
+    }
+}
+
 void ev_handler(struct mg_connection *c, int ev, void *ev_data) {
     if (ev == MG_EV_HTTP_MSG) {
         struct mg_http_message *hm = (struct mg_http_message *) ev_data;
@@ -1151,6 +1292,7 @@ int main(void) {
     mg_mgr_init(&mgr);
     mg_log_set(MG_LL_ERROR);
     
+    mg_listen(&mgr, "udp://0.0.0.0:5000", ev_handler_udp, NULL);
     mg_http_listen(&mgr, "http://0.0.0.0:8000", ev_handler, NULL);
     mg_http_listen(&mgr, "http://0.0.0.0:80", ev_handler, NULL);
     mg_http_listen(&mgr, "https://0.0.0.0:443", ev_handler, NULL);
