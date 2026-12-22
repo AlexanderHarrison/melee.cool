@@ -842,6 +842,7 @@ enum UDPEvent {
     UDP_NULL,
     UDP_ERROR,   // client <-> server
     UDP_QUEUE,   // client -> server
+    UDP_UNQUEUE, // client -> server
     UDP_CONNECT, // client <- server
 };
 
@@ -869,6 +870,7 @@ typedef struct UDPPacket {
 typedef struct QueueEntry {
     U32 ip;
     U32 port;
+    time_t latest_queue_time;
 
     U32 target_ip;
     U32 target_port;
@@ -888,7 +890,7 @@ void ev_handler_udp(struct mg_connection *c, int ev, void *ev_data) {
 
         if (len < 4) return;
         UDPPacket *udp = (UDPPacket *)c->recv.buf;
-
+        
         if (udp->version != UDP_CUR_VERSION || len != sizeof(UDPPacket)) {
             printf("MALFORMED\n");
             // TODO: err message
@@ -898,14 +900,29 @@ void ev_handler_udp(struct mg_connection *c, int ev, void *ev_data) {
             return;
         }
 
-        // TODO: remove from queue if no requeue in some time
+        if (udp->event == UDP_UNQUEUE) {
+            for (U32 i = 0; i < countof(queue); ++i) {
+                if (memcmp(&queue[i].ip, c->rem.ip, 4) == 0 && queue[i].port == (U32)c->rem.port) {
+                    memset(&queue[i], 0, sizeof(queue[i]));
+                    return;
+                }
+            }
+        }
 
         if (udp->event == UDP_QUEUE) {
+            time_t queue_time = time(NULL);
+
             // find if exists in queue already
             QueueEntry *entry = NULL;
             QueueEntry *free = NULL;
             for (U32 i = 0; i < countof(queue); ++i) {
                 if (queue[i].ip == 0) {
+                    free = &queue[i];
+                    continue;
+                }
+                if (queue_time - queue[i].latest_queue_time > 3) {
+                    // remove from queue if not requeued in 3s
+                    memset(entry, 0, sizeof(*entry));
                     free = &queue[i];
                     continue;
                 }
@@ -931,6 +948,8 @@ void ev_handler_udp(struct mg_connection *c, int ev, void *ev_data) {
                     return;
                 }
             }
+
+            entry->latest_queue_time = queue_time;
 
             // TEMP: connect players
             {
