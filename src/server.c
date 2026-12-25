@@ -973,6 +973,7 @@ void ev_handler_tcp(struct mg_connection *c, int ev, void *ev_data) {
                         if (queue[i].target_ip != 0) continue;
                         if (queue[i].port) {
                             b = &queue[i];
+                            i += 1;
                             break;
                         }
                     }
