@@ -881,7 +881,6 @@ void ev_handler_tcp(struct mg_connection *c, int ev, void *ev_data) {
     static QueueEntry queue[16];
 
     if (ev == MG_EV_READ) {
-        printf("%i\n", c->id);
         size_t len = c->recv.len;
         c->recv.len = 0;
 
@@ -913,20 +912,24 @@ void ev_handler_tcp(struct mg_connection *c, int ev, void *ev_data) {
         if (tcp->event == TCP_QUEUE) {
             time_t queue_time = time(NULL);
             
+            // find free entry
             // remove from queue if not requeued in 3s
+            QueueEntry *free = NULL;
             for (U32 i = 0; i < countof(queue); ++i) {
-                if (queue[i].ip != 0 && queue_time - queue[i].latest_queue_time > 3)
-                    memset(&queue[i], 0, sizeof(queue[i]));
+                if (queue[i].ip != 0) {
+                    if (queue_time - queue[i].latest_queue_time > 3) {
+                        memset(&queue[i], 0, sizeof(queue[i]));
+                        free = &queue[i];
+                    }
+                }
+                else {
+                    free = &queue[i];
+                }
             }
 
             // find if exists in queue already
             QueueEntry *entry = NULL;
-            QueueEntry *free = NULL;
             for (U32 i = 0; i < countof(queue); ++i) {
-                if (queue[i].ip == 0) {
-                    free = &queue[i];
-                    continue;
-                }
                 if (memcmp(&queue[i].ip, c->rem.ip, 4) == 0 && queue[i].port == (U32)c->rem.port) {
                     entry = &queue[i];
                     break;
@@ -976,7 +979,7 @@ void ev_handler_tcp(struct mg_connection *c, int ev, void *ev_data) {
                 }
 
                 if (a && b) {
-                    printf("connecting playuers\n");
+                    printf("connecting slots %li %li\n", a-queue, b-queue);
                     a->target_ip = b->ip;
                     a->target_port = b->port;
                     b->target_ip = a->ip;
