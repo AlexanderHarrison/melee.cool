@@ -842,8 +842,8 @@ enum TCPEvent {
     TCP_NULL,
     TCP_ERROR,   // client <-> server
     TCP_QUEUE,   // client -> server
-    TCP_UNQUEUE, // client -> server
     TCP_CONNECT, // client <- server
+    TCP_MATCHINIT, // client <-> client
 };
 
 typedef struct FtFrame {
