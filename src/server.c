@@ -900,15 +900,6 @@ void ev_handler_tcp(struct mg_connection *c, int ev, void *ev_data) {
             return;
         }
 
-        if (tcp->event == TCP_UNQUEUE) {
-            for (U32 i = 0; i < countof(queue); ++i) {
-                if (memcmp(&queue[i].ip, c->rem.ip, 4) == 0 && queue[i].port == (U32)c->rem.port) {
-                    memset(&queue[i], 0, sizeof(queue[i]));
-                    return;
-                }
-            }
-        }
-
         if (tcp->event == TCP_QUEUE) {
             time_t queue_time = time(NULL);
             
