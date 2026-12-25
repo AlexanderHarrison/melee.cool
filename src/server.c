@@ -838,13 +838,13 @@ const char *construct_metadata(
     return NULL;
 }
 
-enum TCPEvent {
-    TCP_NULL,
-    TCP_ERROR,   // client <-> server
-    TCP_QUEUE,   // client -> server
-    TCP_UNQUEUE,   // client -> server
-    TCP_CONNECT, // client <- server
-    TCP_MATCHINIT, // client <-> client
+enum UDPEvent {
+    UDP_NULL,
+    UDP_ERROR,   // client <-> server
+    UDP_QUEUE,   // client -> server
+    UDP_UNQUEUE,   // client -> server
+    UDP_CONNECT, // client <- server
+    UDP_MATCHINIT, // client <-> client
 };
 
 typedef struct FtFrame {
@@ -853,9 +853,9 @@ typedef struct FtFrame {
     F32 lstick[2];
 } FtFrame;
 
-#define TCP_CUR_VERSION 1
+#define UDP_CUR_VERSION 1
 
-typedef struct TCPPacket {
+typedef struct UDPPacket {
     U8 event;
     U8 version;
     U8 reserved[6];
@@ -866,7 +866,7 @@ typedef struct TCPPacket {
             U32 port;
         } connect;
     };
-} TCPPacket;
+} UDPPacket;
 
 typedef struct QueueEntry {
     U32 ip;
@@ -877,30 +877,30 @@ typedef struct QueueEntry {
     U32 target_port;
 } QueueEntry;
 
-void ev_handler_tcp(struct mg_connection *c, int ev, void *ev_data) {
+void ev_handler_udp(struct mg_connection *c, int ev, void *ev_data) {
     static QueueEntry queue[16];
 
     if (ev == MG_EV_READ) {
         size_t len = c->recv.len;
         c->recv.len = 0;
 
-        TCPPacket resp = {
-            .version = TCP_CUR_VERSION,
+        UDPPacket resp = {
+            .version = UDP_CUR_VERSION,
         };
 
         if (len < 4) return;
-        TCPPacket *tcp = (TCPPacket *)c->recv.buf;
+        UDPPacket *udp = (UDPPacket *)c->recv.buf;
         
-        if (tcp->version != TCP_CUR_VERSION || len != sizeof(TCPPacket)) {
+        if (udp->version != UDP_CUR_VERSION || len != sizeof(UDPPacket)) {
             printf("MALFORMED\n");
             // TODO: err message
             // err: malformed packet
-            resp.event = TCP_ERROR;
+            resp.event = UDP_ERROR;
             mg_send(c, &resp, sizeof(resp));
             return;
         }
 
-        if (tcp->event == TCP_UNQUEUE) {
+        if (udp->event == UDP_UNQUEUE) {
             for (U32 i = 0; i < countof(queue); ++i) {
                 if (memcmp(&queue[i].ip, c->rem.ip, 4) == 0 && queue[i].port == (U32)c->rem.port) {
                     memset(&queue[i], 0, sizeof(queue[i]));
@@ -909,7 +909,7 @@ void ev_handler_tcp(struct mg_connection *c, int ev, void *ev_data) {
             }
         }
 
-        if (tcp->event == TCP_QUEUE) {
+        if (udp->event == UDP_QUEUE) {
             time_t queue_time = time(NULL);
             
             // find free entry
@@ -947,7 +947,7 @@ void ev_handler_tcp(struct mg_connection *c, int ev, void *ev_data) {
                 else {
                     printf("queue full\n");
                     // err: queue full 
-                    resp.event = TCP_ERROR;
+                    resp.event = UDP_ERROR;
                     mg_send(c, &resp, sizeof(resp));
                     return;
                 }
@@ -991,8 +991,8 @@ void ev_handler_tcp(struct mg_connection *c, int ev, void *ev_data) {
             // send target peer back to client
             if (entry->target_ip) {
                 printf("send peer back\n");
-                assert(TCP_CONNECT == 4)
-                resp.event = TCP_CONNECT;
+                assert(UDP_CONNECT == 4)
+                resp.event = UDP_CONNECT;
                 resp.connect.ip = entry->target_ip;
                 resp.connect.port = entry->target_port;
                 mg_send(c, &resp, sizeof(resp));
@@ -1315,7 +1315,7 @@ int main(void) {
     mg_mgr_init(&mgr);
     mg_log_set(MG_LL_ERROR);
     
-    mg_listen(&mgr, "tcp://0.0.0.0:5000", ev_handler_tcp, NULL);
+    mg_listen(&mgr, "udp://0.0.0.0:5000", ev_handler_udp, NULL);
     mg_http_listen(&mgr, "http://0.0.0.0:8000", ev_handler, NULL);
     mg_http_listen(&mgr, "http://0.0.0.0:80", ev_handler, NULL);
     mg_http_listen(&mgr, "https://0.0.0.0:443", ev_handler, NULL);
