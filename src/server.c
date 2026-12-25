@@ -855,6 +855,13 @@ typedef struct FtFrame {
 
 #define UDP_CUR_VERSION 1
 
+typedef struct PeerAddress {
+    U32 public_ip;
+    U32 public_port;
+    U32 local_ip;
+    U32 local_port;
+} PeerAddress;
+
 typedef struct UDPPacket {
     U8 event;
     U8 version;
@@ -862,19 +869,19 @@ typedef struct UDPPacket {
     union {
         FtFrame frame[3];
         struct {
-            U32 ip;
-            U32 port;
+            U32 local_ip;
+            U32 local_port;
+        } queue;
+        struct {
+            PeerAddress peer;
         } connect;
     };
 } UDPPacket;
 
 typedef struct QueueEntry {
-    U32 ip;
-    U32 port;
+    PeerAddress address;
+    PeerAddress target_address;
     time_t latest_queue_time;
-
-    U32 target_ip;
-    U32 target_port;
 } QueueEntry;
 
 void ev_handler_udp(struct mg_connection *c, int ev, void *ev_data) {
@@ -902,7 +909,7 @@ void ev_handler_udp(struct mg_connection *c, int ev, void *ev_data) {
 
         if (udp->event == UDP_UNQUEUE) {
             for (U32 i = 0; i < countof(queue); ++i) {
-                if (memcmp(&queue[i].ip, c->rem.ip, 4) == 0 && queue[i].port == (U32)c->rem.port) {
+                if (memcmp(&queue[i].address.public_ip, c->rem.ip, 4) == 0 && queue[i].address.public_port == (U32)c->rem.port) {
                     memset(&queue[i], 0, sizeof(queue[i]));
                     return;
                 }
@@ -911,12 +918,12 @@ void ev_handler_udp(struct mg_connection *c, int ev, void *ev_data) {
 
         if (udp->event == UDP_QUEUE) {
             time_t queue_time = time(NULL);
-            
+
             // find free entry
             // remove from queue if not requeued in 3s
             QueueEntry *free = NULL;
             for (U32 i = 0; i < countof(queue); ++i) {
-                if (queue[i].ip != 0) {
+                if (queue[i].address.public_ip != 0) {
                     if (queue_time - queue[i].latest_queue_time > 3) {
                         memset(&queue[i], 0, sizeof(queue[i]));
                         free = &queue[i];
@@ -930,7 +937,7 @@ void ev_handler_udp(struct mg_connection *c, int ev, void *ev_data) {
             // find if exists in queue already
             QueueEntry *entry = NULL;
             for (U32 i = 0; i < countof(queue); ++i) {
-                if (memcmp(&queue[i].ip, c->rem.ip, 4) == 0 && queue[i].port == (U32)c->rem.port) {
+                if (memcmp(&queue[i].address.public_ip, c->rem.ip, 4) == 0 && queue[i].address.public_port == (U32)c->rem.port) {
                     entry = &queue[i];
                     break;
                 }
@@ -940,8 +947,10 @@ void ev_handler_udp(struct mg_connection *c, int ev, void *ev_data) {
             if (entry == NULL) {
                 if (free) {
                     printf("added to queue\n");
-                    memcpy(&free->ip, c->rem.ip, 4);
-                    free->port = (U32)c->rem.port;
+                    memcpy(&free->address.public_ip, c->rem.ip, 4);
+                    free->address.public_port = (U32)c->rem.port;
+                    free->address.local_ip = udp->queue.local_ip;
+                    free->address.local_port = udp->queue.local_port;
                     entry = free;
                 }
                 else {
@@ -962,39 +971,35 @@ void ev_handler_udp(struct mg_connection *c, int ev, void *ev_data) {
                 U32 i = 0;
                 while (i < countof(queue)) {
                     for (; i < countof(queue); ++i) {
-                        if (queue[i].target_ip != 0) continue;
-                        if (queue[i].port) {
+                        if (queue[i].target_address.public_ip == 0 && queue[i].address.public_ip != 0) {
                             a = &queue[i];
                             i += 1;
                             break;
                         }
                     }
                     for (; i < countof(queue); ++i) {
-                        if (queue[i].target_ip != 0) continue;
-                        if (queue[i].port) {
+                        if (queue[i].target_address.public_ip == 0 && queue[i].address.public_ip != 0) {
                             b = &queue[i];
                             i += 1;
+
+                            printf("connecting slots %li %li\n", a-queue, b-queue);
+                            a->target_address = b->address;
+                            b->target_address = a->address;
+                            a = NULL;
+                            b = NULL;
+
                             break;
                         }
                     }
                 }
-
-                if (a && b) {
-                    printf("connecting slots %li %li\n", a-queue, b-queue);
-                    a->target_ip = b->ip;
-                    a->target_port = b->port;
-                    b->target_ip = a->ip;
-                    b->target_port = a->port;
-                }
             }
 
             // send target peer back to client
-            if (entry->target_ip) {
+            if (entry->target_address.public_ip) {
                 printf("send peer back\n");
                 assert(UDP_CONNECT == 4)
                 resp.event = UDP_CONNECT;
-                resp.connect.ip = entry->target_ip;
-                resp.connect.port = entry->target_port;
+                resp.connect.peer = entry->target_address;
                 mg_send(c, &resp, sizeof(resp));
                 memset(entry, 0, sizeof(*entry));
             }
