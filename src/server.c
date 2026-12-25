@@ -987,6 +987,7 @@ void ev_handler_tcp(struct mg_connection *c, int ev, void *ev_data) {
             // send target peer back to client
             if (entry->target_ip) {
                 printf("send peer back\n");
+                assert(TCP_CONNECT == 4)
                 resp.event = TCP_CONNECT;
                 resp.connect.ip = entry->target_ip;
                 resp.connect.port = entry->target_port;
