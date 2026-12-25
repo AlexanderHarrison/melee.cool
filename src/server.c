@@ -913,11 +913,10 @@ void ev_handler_tcp(struct mg_connection *c, int ev, void *ev_data) {
             time_t queue_time = time(NULL);
             
             // remove from queue if not requeued in 3s
-            // disabled for now
-            // for (U32 i = 0; i < countof(queue); ++i) {
-            //     if (queue[i].ip != 0 && queue_time - queue[i].latest_queue_time > 3)
-            //         memset(&queue[i], 0, sizeof(queue[i]));
-            // }
+            for (U32 i = 0; i < countof(queue); ++i) {
+                if (queue[i].ip != 0 && queue_time - queue[i].latest_queue_time > 3)
+                    memset(&queue[i], 0, sizeof(queue[i]));
+            }
 
             // find if exists in queue already
             QueueEntry *entry = NULL;
