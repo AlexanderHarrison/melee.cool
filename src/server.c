@@ -922,7 +922,7 @@ void ev_handler_tcp(struct mg_connection *c, int ev, void *ev_data) {
                 }
                 if (queue_time - queue[i].latest_queue_time > 3) {
                     // remove from queue if not requeued in 3s
-                    memset(entry, 0, sizeof(*entry));
+                    memset(&queue[i], 0, sizeof(queue[i]));
                     free = &queue[i];
                     continue;
                 }
